@@ -3,190 +3,303 @@ package org.bachar.aipro;
 
 import android.app.Activity;
 import android.os.Bundle;
-import android.graphics.Color;
-import android.view.Gravity;
 import android.content.Intent;
+import android.net.Uri;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
-import android.widget.*;
-import android.net.Uri;
-import android.content.ClipData;
-import android.Manifest;
-import android.content.pm.PackageManager;
-import android.os.Build;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.InputStream;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
-    private EditText input;
-    private TextView response, photoStatus;
-    private TextToSpeech tts;
-    private boolean ttsReady = false;
 
-    private static final int PHOTO_REQUEST = 100;
-    private static final int VOICE_REQUEST = 200;
-    private static final int AUDIO_PERMISSION = 300;
+    private static final int PICK_MODEL = 100;
+    private static final int PICK_PHOTOS = 101;
+    private static final int VOICE_INPUT = 102;
+
+    private TextView output;
+    private TextView modelStatus;
+    private EditText messageInput;
+    private TextToSpeech tts;
+
+    private File modelFile;
+    private boolean modelImported = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        modelFile = new File(getFilesDir(),
+                "qwen2.5-1.5b-instruct-q4_k_m.gguf");
+
+        modelImported = modelFile.exists()
+                && modelFile.length() > 1000000000L;
+
+        createInterface();
+
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
-                int r = tts.setLanguage(Locale.FRANCE);
-                ttsReady = r != TextToSpeech.LANG_MISSING_DATA
-                    && r != TextToSpeech.LANG_NOT_SUPPORTED;
+                tts.setLanguage(Locale.FRANCE);
             }
         });
+    }
 
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setGravity(Gravity.CENTER);
-        layout.setPadding(24, 40, 24, 24);
-        layout.setBackgroundColor(Color.rgb(15, 20, 35));
+    private void createInterface() {
+        LinearLayout main = new LinearLayout(this);
+        main.setOrientation(LinearLayout.VERTICAL);
+        main.setPadding(24, 24, 24, 24);
+
+        main.setBackgroundColor(0xFF101827);
 
         TextView title = new TextView(this);
         title.setText("BACHAR AI PRO");
-        title.setTextSize(28);
-        title.setTextColor(Color.WHITE);
-        title.setGravity(Gravity.CENTER);
-        layout.addView(title);
+        title.setTextSize(27);
+        title.setTextColor(0xFFFFFFFF);
+        title.setPadding(0, 10, 0, 20);
+        main.addView(title);
 
-        TextView subtitle = new TextView(this);
-        subtitle.setText("Votre assistant intelligent");
-        subtitle.setTextColor(Color.LTGRAY);
-        subtitle.setGravity(Gravity.CENTER);
-        layout.addView(subtitle);
+        modelStatus = new TextView(this);
+        modelStatus.setTextColor(0xFF80E0A0);
+        modelStatus.setTextSize(15);
+        main.addView(modelStatus);
+        updateModelStatus();
 
-        Button photos = new Button(this);
-        photos.setText("CHOISIR PLUSIEURS PHOTOS");
-        layout.addView(photos);
+        Button importButton = new Button(this);
+        importButton.setText("IMPORTER LE MODÈLE QWEN");
+        main.addView(importButton);
 
-        photoStatus = new TextView(this);
-        photoStatus.setText("Aucune photo sélectionnée");
-        photoStatus.setTextColor(Color.WHITE);
-        layout.addView(photoStatus);
+        importButton.setOnClickListener(v -> importModel());
 
-        photos.setOnClickListener(v -> choisirPhotos());
+        Button photoButton = new Button(this);
+        photoButton.setText("CHOISIR DES PHOTOS");
+        main.addView(photoButton);
 
-        Button voice = new Button(this);
-        voice.setText("PARLER AVEC BACHAR AI");
-        layout.addView(voice);
-        voice.setOnClickListener(v -> parler());
+        photoButton.setOnClickListener(v -> choosePhotos());
 
-        input = new EditText(this);
-        input.setHint("Écris ton message...");
-        input.setTextColor(Color.WHITE);
-        input.setHintTextColor(Color.LTGRAY);
-        layout.addView(input);
+        messageInput = new EditText(this);
+        messageInput.setHint("Écris ton message ici...");
+        messageInput.setTextColor(0xFFFFFFFF);
+        messageInput.setHintTextColor(0xFFBBBBBB);
+        main.addView(messageInput);
 
-        Button send = new Button(this);
-        send.setText("ENVOYER");
-        layout.addView(send);
+        Button sendButton = new Button(this);
+        sendButton.setText("ENVOYER");
+        main.addView(sendButton);
 
-        response = new TextView(this);
-        response.setText("Bienvenue dans BACHAR AI PRO !");
-        response.setTextColor(Color.WHITE);
-        response.setTextSize(18);
-        layout.addView(response);
+        sendButton.setOnClickListener(v -> sendMessage());
 
-        send.setOnClickListener(v -> {
-            String message = input.getText().toString().trim();
-            if (message.isEmpty()) {
-                input.setError("Écris ou dicte un message");
-            } else {
-                String answer = "Message reçu : " + message
-                    + "\nLe moteur Qwen sera connecté prochainement.";
-                response.setText(answer);
-                parlerTexte(answer);
+        Button voiceButton = new Button(this);
+        voiceButton.setText("PARLER");
+        main.addView(voiceButton);
+
+        voiceButton.setOnClickListener(v -> startVoice());
+
+        Button speakButton = new Button(this);
+        speakButton.setText("LIRE LA RÉPONSE");
+        main.addView(speakButton);
+
+        speakButton.setOnClickListener(v -> {
+            if (tts != null) {
+                tts.speak(
+                    output.getText().toString(),
+                    TextToSpeech.QUEUE_FLUSH,
+                    null,
+                    "bachar_response"
+                );
             }
         });
 
+        TextView conversationTitle = new TextView(this);
+        conversationTitle.setText("CONVERSATION");
+        conversationTitle.setTextColor(0xFFFFFFFF);
+        conversationTitle.setTextSize(19);
+        conversationTitle.setPadding(0, 20, 0, 10);
+        main.addView(conversationTitle);
+
+        output = new TextView(this);
+        output.setTextColor(0xFFFFFFFF);
+        output.setTextSize(16);
+        output.setText("Bienvenue dans BACHAR AI PRO !");
+        output.setPadding(10, 10, 10, 10);
+
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(layout);
-        setContentView(scroll);
+        scroll.addView(output);
+
+        main.addView(scroll,
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        0, 1
+                ));
+
+        setContentView(main);
     }
 
-    private void choisirPhotos() {
+    private void updateModelStatus() {
+        if (modelStatus == null) return;
+
+        if (modelImported) {
+            modelStatus.setText("Modèle Qwen importé sur le téléphone.");
+        } else {
+            modelStatus.setText("Modèle Qwen non importé.");
+        }
+    }
+
+    private void importModel() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.setType("*/*");
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(intent, PICK_MODEL);
+    }
+
+    private void choosePhotos() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("image/*");
-        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        startActivityForResult(intent, PHOTO_REQUEST);
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(intent, PICK_PHOTOS);
     }
 
-    private void parler() {
-        if (Build.VERSION.SDK_INT >= 23 &&
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(
-                new String[]{Manifest.permission.RECORD_AUDIO},
-                AUDIO_PERMISSION
-            );
-            return;
-        }
-        ouvrirReconnaissanceVocale();
-    }
-
-    private void ouvrirReconnaissanceVocale() {
+    private void startVoice() {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+        );
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR");
         intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Parle maintenant");
 
         try {
-            startActivityForResult(intent, VOICE_REQUEST);
+            startActivityForResult(intent, VOICE_INPUT);
         } catch (Exception e) {
-            response.setText("Reconnaissance vocale indisponible.");
+            Toast.makeText(this,
+                    "Reconnaissance vocale indisponible.",
+                    Toast.LENGTH_LONG).show();
         }
     }
 
-    private void parlerTexte(String texte) {
-        if (ttsReady) {
-            tts.speak(texte, TextToSpeech.QUEUE_FLUSH, null, "bachar_reply");
+    private void sendMessage() {
+        String message = messageInput.getText().toString().trim();
+
+        if (message.isEmpty()) {
+            Toast.makeText(this,
+                    "Écris d'abord un message.",
+                    Toast.LENGTH_SHORT).show();
+            return;
         }
+
+        if (!modelImported) {
+            output.setText(
+                    "Message : " + message +
+                    "\n\nImporte d'abord ton modèle Qwen."
+            );
+        } else {
+            output.setText(
+                    "Message : " + message +
+                    "\n\nLe modèle est importé, mais le moteur llama.cpp " +
+                    "n'est pas encore connecté. La réponse IA n'est donc " +
+                    "pas encore disponible."
+            );
+        }
+    }
+
+    private void copyModel(Uri uri) {
+        new Thread(() -> {
+            File tempFile = new File(getFilesDir(), "qwen-model.tmp");
+
+            try (
+                InputStream input = getContentResolver().openInputStream(uri);
+                FileOutputStream outputStream =
+                        new FileOutputStream(tempFile)
+            ) {
+                if (input == null) {
+                    throw new Exception("Impossible de lire le fichier.");
+                }
+
+                byte[] buffer = new byte[65536];
+                int count;
+
+                while ((count = input.read(buffer)) != -1) {
+                    outputStream.write(buffer, 0, count);
+                }
+
+                outputStream.flush();
+
+                if (tempFile.length() < 1000000000L) {
+                    throw new Exception("Le fichier semble incomplet.");
+                }
+
+                if (modelFile.exists()) {
+                    modelFile.delete();
+                }
+
+                if (!tempFile.renameTo(modelFile)) {
+                    throw new Exception("Impossible d'enregistrer le modèle.");
+                }
+
+                runOnUiThread(() -> {
+                    modelImported = true;
+                    updateModelStatus();
+                    Toast.makeText(this,
+                            "Modèle Qwen importé !",
+                            Toast.LENGTH_LONG).show();
+                });
+
+            } catch (Exception e) {
+                tempFile.delete();
+
+                runOnUiThread(() ->
+                    Toast.makeText(this,
+                            "Erreur : " + e.getMessage(),
+                            Toast.LENGTH_LONG).show()
+                );
+            }
+        }).start();
     }
 
     @Override
-    protected void onActivityResult(int requestCode, int resultCode,
-                                    Intent data) {
+    protected void onActivityResult(
+            int requestCode, int resultCode, Intent data) {
+
         super.onActivityResult(requestCode, resultCode, data);
+
         if (resultCode != RESULT_OK || data == null) return;
 
-        if (requestCode == PHOTO_REQUEST) {
+        if (requestCode == PICK_MODEL) {
+            copyModel(data.getData());
+        }
+
+        if (requestCode == PICK_PHOTOS) {
             int count = 0;
+
             if (data.getClipData() != null) {
                 count = data.getClipData().getItemCount();
             } else if (data.getData() != null) {
                 count = 1;
             }
-            photoStatus.setText(count + " photo(s) sélectionnée(s).");
-            response.setText(
-                "Photos sélectionnées. Le moteur de vision sera connecté prochainement."
-            );
+
+            output.setText(count +
+                    " photo(s) sélectionnée(s).\n" +
+                    "L'analyse des images nécessite un moteur vision.");
         }
 
-        if (requestCode == VOICE_REQUEST) {
+        if (requestCode == VOICE_INPUT) {
             ArrayList<String> results =
-                data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (results != null && !results.isEmpty()) {
-                input.setText(results.get(0));
-            }
-        }
-    }
+                    data.getStringArrayListExtra(
+                            RecognizerIntent.EXTRA_RESULTS);
 
-    @Override
-    public void onRequestPermissionsResult(
-        int requestCode, String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == AUDIO_PERMISSION &&
-            grantResults.length > 0 &&
-            grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            ouvrirReconnaissanceVocale();
-        } else if (requestCode == AUDIO_PERMISSION) {
-            response.setText("Autorisation du microphone refusée.");
+            if (results != null && !results.isEmpty()) {
+                messageInput.setText(results.get(0));
+            }
         }
     }
 
@@ -199,5 +312,3 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 }
-
-
