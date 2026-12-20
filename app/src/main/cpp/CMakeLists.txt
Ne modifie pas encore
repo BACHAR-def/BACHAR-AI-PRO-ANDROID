@@ -1,0 +1,19 @@
+
+cmake_minimum_required(VERSION 3.22.1)
+
+project(bachar_ai)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_subdirectory(llama.cpp)
+
+add_library(bachar_engine SHARED
+    native-lib.cpp
+)
+
+target_link_libraries(bachar_engine
+    llama
+    android
+    log
+)
