@@ -8,11 +8,7 @@ import android.view.Gravity;
 import android.content.Intent;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
-import android.widget.TextView;
-import android.widget.LinearLayout;
-import android.widget.EditText;
-import android.widget.Button;
-import android.widget.ScrollView;
+import android.widget.*;
 import android.net.Uri;
 import android.content.ClipData;
 import android.Manifest;
@@ -22,12 +18,11 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
-
     private EditText input;
-    private TextView response;
-    private TextView photoStatus;
+    private TextView response, photoStatus;
     private TextToSpeech tts;
     private boolean ttsReady = false;
+
     private static final int PHOTO_REQUEST = 100;
     private static final int VOICE_REQUEST = 200;
     private static final int AUDIO_PERMISSION = 300;
@@ -38,9 +33,9 @@ public class MainActivity extends Activity {
 
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
-                int result = tts.setLanguage(Locale.FRANCE);
-                ttsReady = result != TextToSpeech.LANG_MISSING_DATA
-                        && result != TextToSpeech.LANG_NOT_SUPPORTED;
+                int r = tts.setLanguage(Locale.FRANCE);
+                ttsReady = r != TextToSpeech.LANG_MISSING_DATA
+                    && r != TextToSpeech.LANG_NOT_SUPPORTED;
             }
         });
 
@@ -77,7 +72,6 @@ public class MainActivity extends Activity {
         Button voice = new Button(this);
         voice.setText("PARLER AVEC BACHAR AI");
         layout.addView(voice);
-
         voice.setOnClickListener(v -> parler());
 
         input = new EditText(this);
@@ -98,7 +92,6 @@ public class MainActivity extends Activity {
 
         send.setOnClickListener(v -> {
             String message = input.getText().toString().trim();
-
             if (message.isEmpty()) {
                 input.setError("Écris ou dicte un message");
             } else {
@@ -132,16 +125,13 @@ public class MainActivity extends Activity {
             );
             return;
         }
-
         ouvrirReconnaissanceVocale();
     }
 
     private void ouvrirReconnaissanceVocale() {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        intent.putExtra(
-            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-        );
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR");
         intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Parle maintenant");
@@ -161,21 +151,17 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode,
-                                   Intent data) {
+                                    Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-
         if (resultCode != RESULT_OK || data == null) return;
 
         if (requestCode == PHOTO_REQUEST) {
             int count = 0;
-
             if (data.getClipData() != null) {
-                ClipData clips = data.getClipData();
-                count = clips.getItemCount();
+                count = data.getClipData().getItemCount();
             } else if (data.getData() != null) {
                 count = 1;
             }
-
             photoStatus.setText(count + " photo(s) sélectionnée(s).");
             response.setText(
                 "Photos sélectionnées. Le moteur de vision sera connecté prochainement."
@@ -184,10 +170,7 @@ public class MainActivity extends Activity {
 
         if (requestCode == VOICE_REQUEST) {
             ArrayList<String> results =
-                data.getStringArrayListExtra(
-                    RecognizerIntent.EXTRA_RESULTS
-                );
-
+                data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (results != null && !results.isEmpty()) {
                 input.setText(results.get(0));
             }
@@ -197,10 +180,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(
         int requestCode, String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(
-            requestCode, permissions, grantResults
-        );
-
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == AUDIO_PERMISSION &&
             grantResults.length > 0 &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED) {
@@ -219,4 +199,5 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 }
+
 
