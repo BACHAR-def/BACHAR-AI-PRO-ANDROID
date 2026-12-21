@@ -23,6 +23,18 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
+    static {
+        System.loadLibrary("bachar_engine");
+    }
+
+    private native boolean loadModel(String path);
+    private native String generate(String prompt);
+    private native void unloadModel();
+
+    private boolean modelLoaded = false;
+    private boolean loadingModel = false;
+
+
     private static final int PICK_MODEL = 100;
     private static final int PICK_PHOTOS = 101;
     private static final int VOICE_INPUT = 102;
@@ -46,6 +58,9 @@ public class MainActivity extends Activity {
                 && modelFile.length() > 1000000000L;
 
         createInterface();
+        if (modelImported) {
+            loadModelInBackground();
+        }
 
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
@@ -187,29 +202,73 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void loadModelInBackground() {
+        if (!modelImported || loadingModel || modelLoaded) return;
+
+        loadingModel = true;
+
+        new Thread(() -> {
+            boolean success = false;
+            try {
+                success = loadModel(modelFile.getAbsolutePath());
+            } catch (Exception e) {
+                android.util.Log.e("BACHAR_AI", "Erreur chargement modèle", e);
+            }
+
+            final boolean result = success;
+            runOnUiThread(() -> {
+                loadingModel = false;
+                modelLoaded = result;
+                Toast.makeText(this,
+                    result ? "Moteur IA prêt !" : "Échec du chargement du modèle.",
+                    Toast.LENGTH_LONG).show();
+            });
+        }).start();
+    }
+
     private void sendMessage() {
         String message = messageInput.getText().toString().trim();
 
         if (message.isEmpty()) {
-            Toast.makeText(this,
-                    "Écris d'abord un message.",
-                    Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Écris d'abord un message.", Toast.LENGTH_SHORT).show();
             return;
         }
 
         if (!modelImported) {
-            output.setText(
-                    "Message : " + message +
-                    "\n\nImporte d'abord ton modèle Qwen."
-            );
-        } else {
-            output.setText(
-                    "Message : " + message +
-                    "\n\nLe modèle est importé, mais le moteur llama.cpp " +
-                    "n'est pas encore connecté. La réponse IA n'est donc " +
-                    "pas encore disponible."
-            );
+            output.setText("Importe d'abord ton modèle Qwen.");
+            return;
         }
+
+        if (loadingModel) {
+            output.setText("Le moteur IA est en cours de chargement. Patiente un instant.");
+            return;
+        }
+
+        if (!modelLoaded) {
+            output.setText("Le moteur IA n'est pas prêt. Réimporte le modèle ou redémarre l'application.");
+            return;
+        }
+
+        messageInput.setText("");
+        output.setText("Vous : " + message + "\n\nBACHAR AI PRO : Réflexion...");
+
+        new Thread(() -> {
+            String answer;
+            try {
+                answer = generate(message);
+                if (answer == null || answer.trim().isEmpty()) {
+                    answer = "Je n'ai pas pu produire de réponse.";
+                }
+            } catch (Exception e) {
+                android.util.Log.e("BACHAR_AI", "Erreur génération", e);
+                answer = "Une erreur est survenue pendant la génération.";
+            }
+
+            final String finalAnswer = answer;
+            runOnUiThread(() ->
+                output.setText("Vous : " + message + "\n\nBACHAR AI PRO : " + finalAnswer)
+            );
+        }).start();
     }
 
     private void copyModel(Uri uri) {
@@ -249,6 +308,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     modelImported = true;
                     updateModelStatus();
+                    loadModelInBackground();
                     Toast.makeText(this,
                             "Modèle Qwen importé !",
                             Toast.LENGTH_LONG).show();
@@ -305,6 +365,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (modelLoaded) {
+            unloadModel();
+            modelLoaded = false;
+        }
         if (tts != null) {
             tts.stop();
             tts.shutdown();
